@@ -38,6 +38,25 @@ button, a, input, select, textarea { touch-action: manipulation; }
 .tf-workspace .btn, .tf-auth-page .btn { border-radius: 10px; font-weight: 600; }
 .tf-workspace .btn:not(.btn-sm), .tf-auth-page .btn:not(.btn-sm) { min-height: 42px; }
 .tf-workspace .btn-sm { min-height: 34px; }
+.tf-excel-export {
+    --bs-btn-color: #116044;
+    --bs-btn-bg: #edf8f1;
+    --bs-btn-border-color: #c9e6d6;
+    --bs-btn-hover-color: #0b4c34;
+    --bs-btn-hover-bg: #dbf2e4;
+    --bs-btn-hover-border-color: #9bceb0;
+    --bs-btn-active-color: #0b4c34;
+    --bs-btn-active-bg: #ccebd9;
+    --bs-btn-active-border-color: #9bceb0;
+    white-space: nowrap;
+}
+.tf-excel-format {
+    border: 1px solid currentColor;
+    border-radius: 5px;
+    font-size: .68rem;
+    line-height: 1.15;
+    padding: .13rem .3rem;
+}
 .tf-workspace .form-control, .tf-workspace .form-select {
     min-height: 42px; border-color: var(--tf-border); border-radius: 10px; font-size: 14px;
 }

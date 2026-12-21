@@ -11,6 +11,7 @@ use App\Models\ITGroup;
 use App\Models\Priority;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\ExcelExport;
 
 class TicketController extends Controller
 {
@@ -34,24 +35,8 @@ class TicketController extends Controller
             return '';
         }
 
-        $userId = Auth::id();
-        $isStaff = Auth::isStaff();
-        $isManager = Auth::isManager();
-
-        $roleScope = null;
-        if (!$isStaff && !$isManager) {
-            $roleScope = 'USER';
-        }
-
-        $filters = [
-            'status'      => $request->input('status'),
-            'priority_id' => $request->input('priority_id'),
-            'group_id'    => $request->input('group_id'),
-            'assignee_id' => $request->input('assignee_id'),
-            'search'      => $request->input('search'),
-        ];
-
-        $tickets = $this->ticketModel->getTickets($filters, $userId, $roleScope);
+        $filters = $this->listFilters($request);
+        $tickets = $this->listTickets($filters);
 
         $priorityModel = new Priority();
         $priorities = $priorityModel->getAllActive();
@@ -66,6 +51,21 @@ class TicketController extends Controller
             'priorities' => $priorities,
             'itGroups'   => $itGroups
         ]);
+    }
+
+    private function listFilters(Request $request): array
+    {
+        $filters = [];
+        foreach (['status', 'priority_id', 'group_id', 'assignee_id', 'search'] as $key) {
+            $value = $request->input($key);
+            $filters[$key] = is_string($value) ? $value : null;
+        }
+        return $filters;
+    }
+
+    private function listTickets(array $filters): array
+    {
+        return $this->ticketModel->getTickets($filters, Auth::id(), Auth::isStaff() ? null : 'USER');
     }
 
     /**
@@ -1205,47 +1205,48 @@ class TicketController extends Controller
             return;
         }
 
-        $userId = Auth::id();
-        $isStaff = Auth::isStaff() || Auth::isAdmin();
-        $roleScope = $isStaff ? null : 'USER';
+        $tickets = $this->listTickets($this->listFilters($request));
+        $columns = [
+            'Mã Ticket' => [17],
+            'Tiêu đề' => [52],
+            'Người yêu cầu' => [24],
+            'Phòng ban' => [22],
+            'Kỹ thuật viên phụ trách' => [29],
+            'Nhóm IT' => [22],
+            'Danh mục' => [24],
+            'Mức độ ưu tiên' => [19],
+            'Trạng thái' => [23],
+            'Hạn xử lý SLA' => [24, 'datetime'],
+            'Trạng thái SLA' => [20],
+            'Thời gian tạo' => [24, 'datetime'],
+        ];
+        $slaLabels = [
+            'WITHIN_SLA' => 'Trong hạn',
+            'WARNING' => 'Cảnh báo',
+            'CRITICAL' => 'Sắp quá hạn',
+            'OVERDUE' => 'Quá hạn',
+        ];
+        $rows = (static function () use ($tickets, $slaLabels) {
+            foreach ($tickets as $ticket) {
+                $slaStatus = $ticket['sla_status'] ?? 'WITHIN_SLA';
+                yield [
+                    $ticket['ticket_code'],
+                    $ticket['title'],
+                    $ticket['requester_name'] ?? '',
+                    $ticket['requester_department'] ?? '',
+                    $ticket['assignee_name'] ?? 'Chưa phân công',
+                    $ticket['group_name'] ?? '',
+                    $ticket['category_name'] ?? '',
+                    $ticket['priority_name'] ?? '',
+                    $ticket['status_name'] ?? $ticket['status'],
+                    $ticket['sla_due_at'] ?? null,
+                    empty($ticket['sla_due_at']) ? 'Không áp dụng' : ($slaLabels[$slaStatus] ?? $slaStatus),
+                    $ticket['created_at'],
+                ];
+            }
+        })();
 
-        $tickets = $this->ticketModel->getTickets([], $userId, $roleScope);
-
-        $filename = 'tickets_export_' . date('Ymd_His') . '.csv';
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-
-        $out = fopen('php://output', 'w');
-        // UTF-8 BOM
-        fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
-
-        fputcsv($out, [
-            'Mã Ticket', 'Tiêu đề', 'Người yêu cầu', 'Phòng ban', 'Kỹ thuật viên phụ trách',
-            'Nhóm IT', 'Danh mục', 'Mức độ ưu tiên', 'Trạng thái', 'Hạn xử lý SLA',
-            'Trạng thái SLA', 'Thời gian tạo'
-        ]);
-
-        foreach ($tickets as $t) {
-            fputcsv($out, [
-                $t['ticket_code'],
-                $t['title'],
-                $t['requester_name'] ?? 'N/A',
-                $t['requester_department'] ?? 'N/A',
-                $t['assignee_name'] ?? 'Chưa phân công',
-                $t['group_name'] ?? 'N/A',
-                $t['category_name'] ?? 'N/A',
-                $t['priority_name'] ?? 'N/A',
-                $t['status_name'] ?? $t['status'],
-                !empty($t['sla_due_at']) ? date('d/m/Y H:i', strtotime($t['sla_due_at'])) : 'Không áp dụng',
-                $t['sla_status'] ?? 'WITHIN_SLA',
-                date('d/m/Y H:i:s', strtotime($t['created_at']))
-            ]);
-        }
-
-        fclose($out);
-        exit;
+        ExcelExport::download('tickets_export_' . date('Ymd_His') . '.xlsx', 'Ticket', 'Danh sách yêu cầu hỗ trợ', $columns, $rows, count($tickets));
     }
 }
 

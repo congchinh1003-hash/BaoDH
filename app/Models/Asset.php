@@ -7,6 +7,16 @@ use PDO;
 
 class Asset extends Model
 {
+    public const STATUS_LABELS = [
+        'IN_USE' => 'Đang sử dụng',
+        'IN_STOCK' => 'Trong kho IT',
+        'REPAIR' => 'Đang sửa chữa',
+        'DAMAGED' => 'Hư hại',
+        'LOST' => 'Thất lạc',
+        'LIQUIDATED' => 'Đã thanh lý',
+        'DISPOSED' => 'Đã loại bỏ',
+    ];
+
     /**
      * Get aggregate asset counts for dashboard cards
      */

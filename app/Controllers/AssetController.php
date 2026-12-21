@@ -9,6 +9,7 @@ use App\Core\Response;
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\User;
+use App\Services\ExcelExport;
 
 class AssetController extends Controller
 {
@@ -37,11 +38,7 @@ class AssetController extends Controller
             return '';
         }
 
-        $filters = [
-            'status'      => $request->input('status'),
-            'category_id' => $request->input('category_id'),
-            'search'      => $request->input('search'),
-        ];
+        $filters = $this->listFilters($request);
 
         $kpis = $this->assetModel->getKPIs();
         $assets = $this->assetModel->getAll($filters);
@@ -54,6 +51,16 @@ class AssetController extends Controller
             'categories' => $categories,
             'filters'    => $filters
         ]);
+    }
+
+    private function listFilters(Request $request): array
+    {
+        $filters = [];
+        foreach (['status', 'category_id', 'search'] as $key) {
+            $value = $request->input($key);
+            $filters[$key] = is_string($value) ? $value : null;
+        }
+        return $filters;
     }
 
     /**
@@ -520,43 +527,42 @@ class AssetController extends Controller
             return;
         }
 
-        $assets = $this->assetModel->getAll();
+        $assets = $this->assetModel->getAll($this->listFilters($request));
+        $columns = [
+            'Mã Thiết Bị' => [19],
+            'Tên thiết bị' => [44],
+            'Loại tài sản' => [24],
+            'Số serial' => [23],
+            'Model' => [27],
+            'Trạng thái' => [22],
+            'Người sử dụng' => [27],
+            'Phòng ban' => [23],
+            'Vị trí' => [28],
+            'Giá mua (VNĐ)' => [20, 'money'],
+            'Ngày mua' => [16, 'date'],
+            'Hết hạn bảo hành' => [22, 'date'],
+        ];
+        $statusLabels = Asset::STATUS_LABELS;
+        $rows = (static function () use ($assets, $statusLabels) {
+            foreach ($assets as $asset) {
+                yield [
+                    $asset['asset_code'],
+                    $asset['name'],
+                    $asset['category_name'] ?? '',
+                    $asset['serial_number'] ?? '',
+                    $asset['model'] ?? '',
+                    $statusLabels[$asset['status']] ?? $asset['status'],
+                    $asset['current_user_name'] ?? 'Chưa bàn giao',
+                    $asset['user_department'] ?? $asset['department'] ?? '',
+                    $asset['location'] ?? '',
+                    $asset['purchase_cost'] ?? null,
+                    $asset['purchase_date'] ?? null,
+                    $asset['warranty_expire'] ?? null,
+                ];
+            }
+        })();
 
-        $filename = 'assets_export_' . date('Ymd_His') . '.csv';
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-
-        $out = fopen('php://output', 'w');
-        // UTF-8 BOM
-        fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
-
-        fputcsv($out, [
-            'Mã Thiết Bị', 'Tên Thiết Bị', 'Loại Tài Sản', 'Số Serial', 'Model',
-            'Trạng Thái', 'Người Sử Dụng', 'Phòng Ban', 'Vị Trí', 'Giá Mua (VNĐ)',
-            'Ngày Mua', 'Hết Hạn Bảo Hành'
-        ]);
-
-        foreach ($assets as $a) {
-            fputcsv($out, [
-                $a['asset_code'],
-                $a['name'],
-                $a['category_name'] ?? 'N/A',
-                $a['serial_number'] ?? '',
-                $a['model'] ?? '',
-                $a['status'],
-                $a['current_user_name'] ?? 'Chưa bàn giao',
-                $a['user_department'] ?? $a['department'] ?? 'N/A',
-                $a['location'] ?? '',
-                isset($a['purchase_cost']) ? number_format((float)$a['purchase_cost'], 0, ',', '.') : '0',
-                !empty($a['purchase_date']) ? date('d/m/Y', strtotime($a['purchase_date'])) : '',
-                !empty($a['warranty_expire']) ? date('d/m/Y', strtotime($a['warranty_expire'])) : ''
-            ]);
-        }
-
-        fclose($out);
-        exit;
+        ExcelExport::download('assets_export_' . date('Ymd_His') . '.xlsx', 'Tài sản', 'Danh sách thiết bị và tài sản CNTT', $columns, $rows, count($assets));
     }
 }
 

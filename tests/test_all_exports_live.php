@@ -25,6 +25,44 @@ function assertExport(string $desc, bool $cond, string $detail = '') {
     }
 }
 
+function assertWorkbook(string $script, string $label, string $firstHeader, array $expectedRows): void
+{
+    $file = tempnam(sys_get_temp_dir(), 'export_xlsx_');
+    $zip = new ZipArchive();
+    try {
+        $process = proc_open([PHP_BINARY, $script], [1 => ['file', $file, 'wb']], $pipes);
+        $finished = is_resource($process) && proc_close($process) === 0;
+        assertExport("{$label} runs successfully", $finished);
+        if (!$finished) {
+            return;
+        }
+
+        $opened = $zip->open($file) === true;
+        assertExport("{$label} downloads a valid XLSX container", $opened);
+        if (!$opened) {
+            return;
+        }
+
+        try {
+            $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+            $sheet = $xml !== false ? simplexml_load_string($xml) : false;
+            assertExport("{$label} has a readable worksheet", $sheet !== false);
+            if ($sheet === false) {
+                return;
+            }
+
+            assertExport("{$label} preserves its Vietnamese header", (string)$sheet->sheetData->row[2]->c[0]->is->t === $firstHeader);
+            assertExport("{$label} includes the expected row count", count($sheet->sheetData->row) === count($expectedRows) + 3);
+            assertExport("{$label} freezes headings and enables filtering", (string)$sheet->sheetViews->sheetView->pane['topLeftCell'] === 'A4'
+                && (string)$sheet->autoFilter['ref'] === 'A3:L' . (count($expectedRows) + 3));
+        } finally {
+            $zip->close();
+        }
+    } finally {
+        unlink($file);
+    }
+}
+
 echo "=======================================================\n";
 echo " LIVE EXPORT VERIFICATION TEST SUITE (ALL 4 DATA GRIDS)\n";
 echo "=======================================================\n\n";
@@ -41,45 +79,11 @@ Session::set('user_data', [
 Auth::clearPermissionCache();
 
 // --------------------------------------------------------------------
-// 1. TEST TICKETS EXPORT DATA QUERY & CSV FORMATTING
+// 1. TEST TICKETS EXPORT DATA QUERY
 // --------------------------------------------------------------------
 $ticketModel = new Ticket();
 $tickets = $ticketModel->getTickets([], 1, null);
 assertExport("Ticket::getTickets returns array of tickets", is_array($tickets) && count($tickets) > 0, "Found " . count($tickets) . " tickets");
-
-// Build CSV in memory
-$out = fopen('php://temp', 'r+');
-fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
-fputcsv($out, [
-    'Mã Ticket', 'Tiêu đề', 'Người yêu cầu', 'Phòng ban', 'Kỹ thuật viên phụ trách',
-    'Nhóm IT', 'Danh mục', 'Mức độ ưu tiên', 'Trạng thái', 'Hạn xử lý SLA',
-    'Trạng thái SLA', 'Thời gian tạo'
-]);
-
-foreach ($tickets as $t) {
-    fputcsv($out, [
-        $t['ticket_code'],
-        $t['title'],
-        $t['requester_name'] ?? 'N/A',
-        $t['requester_department'] ?? $t['department'] ?? 'N/A',
-        $t['assignee_name'] ?? 'Chưa phân công',
-        $t['group_name'] ?? 'N/A',
-        $t['category_name'] ?? 'N/A',
-        $t['priority_name'] ?? 'N/A',
-        $t['status_name'] ?? $t['status'],
-        !empty($t['sla_due_at']) ? date('d/m/Y H:i', strtotime($t['sla_due_at'])) : 'Không áp dụng',
-        $t['sla_status'] ?? 'WITHIN_SLA',
-        date('d/m/Y H:i:s', strtotime($t['created_at']))
-    ]);
-}
-rewind($out);
-$ticketCsv = stream_get_contents($out);
-fclose($out);
-
-assertExport("Tickets CSV starts with UTF-8 BOM", str_starts_with($ticketCsv, "\xEF\xBB\xBF"));
-assertExport("Tickets CSV contains column header 'Mã Ticket'", str_contains($ticketCsv, 'Mã Ticket'));
-assertExport("Tickets CSV contains column header 'Hạn xử lý SLA'", str_contains($ticketCsv, 'Hạn xử lý SLA'));
-assertExport("Tickets CSV contains real ticket code (e.g. IT-)", str_contains($ticketCsv, 'IT-'));
 
 // --------------------------------------------------------------------
 // 2. TEST PROJECT ISSUES EXPORT DATA QUERY & CSV FORMATTING
@@ -127,43 +131,11 @@ assertExport("Issues CSV contains column header 'Mã Issue'", str_contains($issu
 assertExport("Issues CSV contains column header 'Sprint / Backlog'", str_contains($issuesCsv, 'Sprint / Backlog'));
 
 // --------------------------------------------------------------------
-// 3. TEST ASSETS EXPORT DATA QUERY & CSV FORMATTING
+// 3. TEST ASSETS EXPORT DATA QUERY
 // --------------------------------------------------------------------
 $assetModel = new Asset();
 $assets = $assetModel->getAll();
 assertExport("Asset::getAll returns array of assets", is_array($assets) && count($assets) > 0, "Found " . count($assets) . " assets");
-
-$out = fopen('php://temp', 'r+');
-fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
-fputcsv($out, [
-    'Mã Thiết Bị', 'Tên Thiết Bị', 'Loại Tài Sản', 'Số Serial', 'Model',
-    'Trạng Thái', 'Người Sử Dụng', 'Phòng Ban', 'Vị Trí', 'Giá Mua (VNĐ)',
-    'Ngày Mua', 'Hết Hạn Bảo Hành'
-]);
-
-foreach ($assets as $a) {
-    fputcsv($out, [
-        $a['asset_code'],
-        $a['name'],
-        $a['category_name'] ?? 'N/A',
-        $a['serial_number'] ?? '',
-        $a['model'] ?? '',
-        $a['status'],
-        $a['current_user_name'] ?? 'Chưa bàn giao',
-        $a['user_department'] ?? $a['department'] ?? 'N/A',
-        $a['location'] ?? '',
-        isset($a['purchase_cost']) ? number_format((float)$a['purchase_cost'], 0, ',', '.') : '0',
-        !empty($a['purchase_date']) ? date('d/m/Y', strtotime($a['purchase_date'])) : '',
-        !empty($a['warranty_expire']) ? date('d/m/Y', strtotime($a['warranty_expire'])) : ''
-    ]);
-}
-rewind($out);
-$assetCsv = stream_get_contents($out);
-fclose($out);
-
-assertExport("Assets CSV starts with UTF-8 BOM", str_starts_with($assetCsv, "\xEF\xBB\xBF"));
-assertExport("Assets CSV contains column header 'Mã Thiết Bị'", str_contains($assetCsv, 'Mã Thiết Bị'));
-assertExport("Assets CSV contains column header 'Người Sử Dụng'", str_contains($assetCsv, 'Người Sử Dụng'));
 
 // --------------------------------------------------------------------
 // 4. TEST AUDIT LOGS EXPORT DATA QUERY & CSV FORMATTING
@@ -206,7 +178,7 @@ assertExport("Audit logs CSV contains column header 'Người thực hiện'", s
 // 5. TEST REAL HTTP GET ROUTE FOR /tickets/export VIA CLI SUBPROCESS
 // --------------------------------------------------------------------
 // Run a subprocess that sets up session and executes the actual TicketController::exportExcel() method
-$testScript = tempnam(sys_get_temp_dir(), 'export_test_') . '.php';
+$testScript = tempnam(sys_get_temp_dir(), 'export_test_');
 file_put_contents($testScript, '<?php
 require_once "d:/Bao_DATN/app/autoload.php";
 require_once "d:/Bao_DATN/app/Helpers.php";
@@ -222,12 +194,8 @@ $res = new \App\Core\Response();
 $ctrl->exportExcel($req, $res);
 ');
 
-$output = shell_exec('php ' . escapeshellarg($testScript));
-@unlink($testScript);
-
-assertExport("Live TicketController::exportExcel() executes with code 0 and non-empty output", !empty($output));
-assertExport("Live TicketController::exportExcel() outputs UTF-8 BOM", str_starts_with($output, "\xEF\xBB\xBF"));
-assertExport("Live TicketController::exportExcel() output contains 'Mã Ticket'", str_contains($output, 'Mã Ticket'));
+assertWorkbook($testScript, 'Ticket export', 'Mã Ticket', $tickets);
+unlink($testScript);
 
 // --------------------------------------------------------------------
 // 6. TEST REAL HTTP GET ROUTE FOR /projects/1/issues/export VIA CLI
@@ -258,7 +226,7 @@ assertExport("Live ProjectController::exportIssues() output contains 'Mã Issue'
 // --------------------------------------------------------------------
 // 7. TEST REAL HTTP GET ROUTE FOR /assets/export VIA CLI
 // --------------------------------------------------------------------
-$testScript3 = tempnam(sys_get_temp_dir(), 'export_test3_') . '.php';
+$testScript3 = tempnam(sys_get_temp_dir(), 'export_test3_');
 file_put_contents($testScript3, '<?php
 require_once "d:/Bao_DATN/app/autoload.php";
 require_once "d:/Bao_DATN/app/Helpers.php";
@@ -274,12 +242,8 @@ $res = new \App\Core\Response();
 $ctrl->exportExcel($req, $res);
 ');
 
-$output3 = shell_exec('php ' . escapeshellarg($testScript3));
-@unlink($testScript3);
-
-assertExport("Live AssetController::exportExcel() executes with code 0 and non-empty output", !empty($output3));
-assertExport("Live AssetController::exportExcel() outputs UTF-8 BOM", str_starts_with($output3, "\xEF\xBB\xBF"));
-assertExport("Live AssetController::exportExcel() output contains 'Mã Thiết Bị'", str_contains($output3, 'Mã Thiết Bị'));
+assertWorkbook($testScript3, 'Asset export', 'Mã Thiết Bị', $assets);
+unlink($testScript3);
 
 // --------------------------------------------------------------------
 // 8. TEST REAL HTTP GET ROUTE FOR /admin/audit-logs/export VIA CLI

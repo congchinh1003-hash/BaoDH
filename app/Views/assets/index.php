@@ -6,6 +6,7 @@ if (!class_exists(\App\Core\Response::class)) {
 
 use App\Core\Auth;
 use App\Core\Response;
+use App\Models\Asset;
 
 /**
  * @var array $kpis
@@ -42,10 +43,12 @@ if (php_sapi_name() !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') ===
             <h3 class="fw-bold mb-0" style="color:#172B4D;">Quản Lý Thiết Bị &amp; Tài Sản CNTT (IT Assets)</h3>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <?php if (Auth::can('export.assets')): ?>
-            <a href="<?= $baseUrl ?>/assets/export" class="btn btn-outline-success fw-semibold d-flex align-items-center gap-2 shadow-sm" style="border-radius:6px;padding:.5rem 1.1rem;" title="Xuất danh sách thiết bị CNTT ra file Excel">
-                <i class="bi bi-file-earmark-excel-fill"></i>Xuất Excel
+            <a href="<?= htmlspecialchars($baseUrl . '/assets/export?' . http_build_query($filters)) ?>"
+               class="btn tf-excel-export d-inline-flex align-items-center gap-2 px-3" title="Tải danh sách tài sản theo bộ lọc đang áp dụng">
+                <i class="bi bi-file-earmark-excel-fill" aria-hidden="true"></i>Xuất Excel
+                <span class="tf-excel-format">.xlsx</span>
             </a>
         <?php endif; ?>
         <a href="<?= $baseUrl ?>/assets/create" class="btn fw-bold d-flex align-items-center gap-2 shadow-sm"
@@ -179,15 +182,7 @@ if (php_sapi_name() !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') ===
                             'LIQUIDATED' => 'background:#F4F5F7;color:#5E6C84;border:1px solid #DFE1E6;',
                             default      => 'background:#F4F5F7;color:#172B4D;border:1px solid #DFE1E6;'
                         };
-                        $statusText = match($a['status']) {
-                            'IN_USE'     => 'Đang sử dụng',
-                            'IN_STOCK'   => 'Trong kho IT',
-                            'REPAIR'     => 'Đang sửa chữa',
-                            'DAMAGED'    => 'Hư hại',
-                            'LOST'       => 'Thất lạc',
-                            'LIQUIDATED' => 'Đã thanh lý',
-                            default      => $a['status']
-                        };
+                        $statusText = Asset::STATUS_LABELS[$a['status']] ?? $a['status'];
                         $avatarColors = ['#0052CC','#00875A','#FF991F','#6554C0','#00B8D9'];
                         $uAvatar = !empty($a['current_user_name']) ? $avatarColors[abs(crc32($a['current_user_name'])) % count($avatarColors)] : '#5E6C84';
                         ?>

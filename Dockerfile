@@ -5,12 +5,13 @@ RUN npm ci --omit=dev --ignore-scripts
 
 FROM php:8.2-apache
 
-# Install PDO MySQL and SSL certificates for cloud database connections (TiDB Cloud)
+# Install PDO MySQL, cloud database certificates and ZIP support for Excel exports
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libstdc++6 \
+    libzip-dev \
     && rm -rf /var/lib/apt/lists/* \
-    && docker-php-ext-install pdo pdo_mysql
+    && docker-php-ext-install pdo pdo_mysql zip
 
 # Enable Apache mod_rewrite
 RUN a2enmod rewrite

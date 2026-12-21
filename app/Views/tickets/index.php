@@ -30,10 +30,12 @@ $baseUrl = Response::baseUrl();
             <p class="text-muted small mb-0" style="color:#5E6C84 !important;">Quản trị và tra cứu danh sách yêu cầu kỹ thuật theo phân loại, trạng thái và thời hạn SLA</p>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <?php if (\App\Core\Auth::can('export.tickets')): ?>
-            <a href="<?= $baseUrl ?>/tickets/export" class="btn btn-outline-success fw-semibold px-3" title="Xuất danh sách ticket sang file Excel">
-                <i class="bi bi-file-earmark-excel-fill me-1"></i>Xuất Excel
+            <a href="<?= htmlspecialchars($baseUrl . '/tickets/export?' . http_build_query($filters)) ?>"
+               class="btn tf-excel-export d-inline-flex align-items-center gap-2 px-3" title="Tải danh sách ticket theo bộ lọc đang áp dụng">
+                <i class="bi bi-file-earmark-excel-fill" aria-hidden="true"></i>Xuất Excel
+                <span class="tf-excel-format">.xlsx</span>
             </a>
         <?php endif; ?>
         <a href="<?= $baseUrl ?>/tickets/board" class="btn btn-outline-secondary fw-semibold px-3">
