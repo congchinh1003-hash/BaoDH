@@ -5,9 +5,17 @@ use App\Core\Session;
 if (!function_exists('asset_url')) {
     function asset_url(string $path): string {
         $path = ltrim($path, '/');
-        $file = dirname(__DIR__) . '/public/' . $path;
+        $projectRoot = dirname(__DIR__);
+        $baseUrl = \App\Core\Response::baseUrl();
+        $file = $projectRoot . '/public/' . $path;
         $version = is_file($file) ? (string)filemtime($file) : '1';
-        return \App\Core\Response::baseUrl() . '/' . $path . '?v=' . $version;
+
+        // PHP's built-in server serves static files directly from its document root.
+        if (PHP_SAPI === 'cli-server' && realpath($_SERVER['DOCUMENT_ROOT'] . $baseUrl) === $projectRoot) {
+            $baseUrl .= '/public';
+        }
+
+        return $baseUrl . '/' . $path . '?v=' . $version;
     }
 }
 
