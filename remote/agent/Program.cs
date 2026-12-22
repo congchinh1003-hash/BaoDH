@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Net;
@@ -79,6 +80,7 @@ namespace TaskFlowAgent
         readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
         readonly HashSet<string> grants = new HashSet<string>();
         readonly HashSet<string> pendingEnds = new HashSet<string>();
+        readonly string consentFile;
         string url, code, identity; int after, consentGeneration;
         bool pendingRevoke, polling, framing, ready, locked, initialized, stopping;
         DateTime lastSuccess = DateTime.UtcNow, started;
@@ -93,7 +95,11 @@ namespace TaskFlowAgent
             if (new Uri(url).Scheme != "https") throw new InvalidOperationException("HTTPS required");
             http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", (string)credentials["token"]);
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            var state = LocalStore.Read("consent.dat");
+            // Earlier credentials keep their existing consent. New enrollments get fresh local state.
+            consentFile = credentials.TryGetValue("scoped_consent", out var scopedConsent) && Convert.ToBoolean(scopedConsent)
+                ? "consent-" + Convert.ToInt32(credentials["device_id"]).ToString(CultureInfo.InvariantCulture) + ".dat"
+                : "consent.dat";
+            var state = LocalStore.Read(consentFile);
             LoadSet(state, "grants", grants); LoadSet(state, "pendingEnds", pendingEnds);
             pendingRevoke = state.ContainsKey("pendingRevoke") && Convert.ToBoolean(state["pendingRevoke"]);
             var menu = new ContextMenuStrip();
@@ -127,7 +133,7 @@ namespace TaskFlowAgent
         {
             if (state.TryGetValue(key, out var values)) foreach (var value in (System.Collections.IEnumerable)values) target.Add(value.ToString());
         }
-        void SaveState() { LocalStore.Write("consent.dat", new { grants = grants.ToArray(), pendingEnds = pendingEnds.ToArray(), pendingRevoke }); }
+        void SaveState() { LocalStore.Write(consentFile, new { grants = grants.ToArray(), pendingEnds = pendingEnds.ToArray(), pendingRevoke }); }
         async Task<Dictionary<string, object>> Api(string path, object body = null)
         {
             HttpResponseMessage response;

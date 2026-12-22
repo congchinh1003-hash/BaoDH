@@ -9,6 +9,7 @@ use App\Core\Response;
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\User;
+use App\Services\AssetSpreadsheet;
 use App\Services\ExcelExport;
 
 class AssetController extends Controller
@@ -61,6 +62,66 @@ class AssetController extends Controller
             $filters[$key] = is_string($value) ? $value : null;
         }
         return $filters;
+    }
+
+    public function importTemplate(Request $request, Response $response): void
+    {
+        if (!Auth::can('menu.assets')) {
+            $response->redirect('/dashboard');
+        }
+        AssetSpreadsheet::downloadTemplate();
+    }
+
+    public function importExcel(Request $request, Response $response): void
+    {
+        if (!Auth::can('menu.assets')) {
+            $response->redirect('/dashboard');
+        }
+
+        $file = $request->getFiles()['spreadsheet'] ?? [];
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || $file['size'] > AssetSpreadsheet::MAX_BYTES
+            || strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)) !== 'xlsx'
+            || !is_uploaded_file($file['tmp_name'])) {
+            $this->setFlash('danger', 'Hãy chọn tệp Excel .xlsx có dung lượng tối đa 2 MB.');
+            $response->redirect('/assets');
+        }
+
+        $line = null;
+        $transaction = false;
+        try {
+            $rows = AssetSpreadsheet::read($file['tmp_name']);
+            $categoryIds = [];
+            foreach ($this->categoryModel->getAllActive() as $category) {
+                $categoryIds[mb_strtoupper($category['code'])] = (int)$category['id'];
+            }
+            $users = new User();
+            $transaction = $this->assetModel->beginTransaction();
+            foreach ($rows as $line => $row) {
+                $asset = AssetSpreadsheet::validate($row, $categoryIds, $users);
+                if ($this->assetModel->findByCode($asset['asset_code'])) {
+                    throw new \DomainException('Mã tài sản đã tồn tại trong hệ thống hoặc xuất hiện ở dòng trước.');
+                }
+                $asset['created_by_user_id'] = Auth::id();
+                $this->assetModel->create($asset);
+            }
+            $this->assetModel->commit();
+            $transaction = false;
+            $this->setFlash('success', 'Đã thêm ' . count($rows) . ' tài sản vào danh sách.');
+        } catch (\Throwable $e) {
+            if ($transaction) {
+                $this->assetModel->rollBack();
+            }
+            if ($e instanceof \DomainException) {
+                $message = $e->getMessage();
+            } else {
+                error_log('Asset import failed: ' . $e->getCode());
+                $message = 'Không thể lưu dữ liệu. Hãy kiểm tra mã tài sản và thử lại.';
+            }
+            $prefix = $line === null ? '' : "Dòng {$line}: ";
+            $this->setFlash('danger', $prefix . $message . ' Chưa thêm tài sản nào.');
+        }
+        $response->redirect('/assets');
     }
 
     /**

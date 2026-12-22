@@ -142,6 +142,8 @@ $router->get('/reports/export', [ReportController::class, 'exportCsv'], [StaffMi
 $router->get('/assets', [AssetController::class, 'index'], [StaffMiddleware::class]);
 $router->get('/assets/create', [AssetController::class, 'create'], [StaffMiddleware::class]);
 $router->post('/assets/store', [AssetController::class, 'store'], [StaffMiddleware::class, CsrfMiddleware::class]);
+$router->get('/assets/import/template', [AssetController::class, 'importTemplate'], [StaffMiddleware::class]);
+$router->post('/assets/import', [AssetController::class, 'importExcel'], [StaffMiddleware::class, CsrfMiddleware::class]);
 $router->get('/assets/{id}', [AssetController::class, 'show'], [AuthMiddleware::class]);
 $router->get('/assets/{id}/edit', [AssetController::class, 'edit'], [StaffMiddleware::class]);
 $router->post('/assets/{id}/update', [AssetController::class, 'update'], [StaffMiddleware::class, CsrfMiddleware::class]);
@@ -215,6 +217,8 @@ $router->post('/admin/users/store', [AdminController::class, 'createUser'], [Adm
 $router->post('/admin/users/{id}/update', [AdminController::class, 'updateUser'], [AdminMiddleware::class, CsrfMiddleware::class]);
 $router->post('/admin/users/{id}/toggle-status', [AdminController::class, 'toggleUserStatus'], [AdminMiddleware::class, CsrfMiddleware::class]);
 $router->post('/admin/users/{id}/delete', [AdminController::class, 'deleteUser'], [AdminMiddleware::class, CsrfMiddleware::class]);
+$router->get('/admin/agents', [AdminController::class, 'agents'], [AdminMiddleware::class]);
+$router->post('/admin/agents/{id}/reset', [AdminController::class, 'resetAgent'], [AdminMiddleware::class, CsrfMiddleware::class]);
 
 $router->get('/admin/audit-logs', [AdminController::class, 'auditLogs'], [AdminMiddleware::class]);
 $router->get('/admin/audit-logs/export', [AdminController::class, 'exportAuditLogs'], [AdminMiddleware::class]);
@@ -291,6 +295,7 @@ $router->post('/remote-support/revoke', [RemoteSupportController::class, 'revoke
 $router->post('/remote-support/agent/enroll', [RemoteSupportController::class, 'enroll']);
 $router->get('/remote-support/agent/package', [RemoteSupportController::class, 'package']);
 $router->get('/remote-support/agent/poll', [RemoteSupportController::class, 'agentPoll']);
+$router->get('/remote-support/agent/status', [RemoteSupportController::class, 'agentStatus']);
 $router->post('/remote-support/agent/action', [RemoteSupportController::class, 'agentAction']);
 
 // MOBILE APP & WEBVIEW EMBEDDED INTERFACE

@@ -62,6 +62,14 @@ class RemoteSession
     {
         return $this->run('SELECT id,name,last_seen,token_hash IS NOT NULL AS enrolled FROM remote_agent_devices WHERE client_id=? AND revoked_at IS NULL ORDER BY id DESC', [$clientId])->fetchAll(PDO::FETCH_ASSOC);
     }
+    public function manageableDevices(): array
+    {
+        return $this->run('SELECT d.id, d.client_id, d.name, d.last_seen, d.enrollment_expires,
+                d.token_hash IS NOT NULL AS enrolled, u.full_name, u.email
+            FROM remote_agent_devices d LEFT JOIN users u ON u.id=d.client_id
+            WHERE d.revoked_at IS NULL AND (d.token_hash IS NOT NULL OR d.enrollment_expires>?)
+            ORDER BY u.full_name, d.id DESC', [$this->now()])->fetchAll(PDO::FETCH_ASSOC);
+    }
     public function issueEnrollment(int $clientId): array
     {
         $token = RemoteSecurity::token();
@@ -90,11 +98,11 @@ class RemoteSession
         $devices = array_values(array_filter($this->devices($clientId), fn($d) => (bool)$d['enrolled']));
         if ($deviceId === null && count($devices) !== 1) throw new DomainException('Select an enrolled PC in Remote Support. The user must install the agent once.');
         $deviceId ??= (int)$devices[0]['id'];
-        $device = $this->run('SELECT * FROM remote_agent_devices WHERE id=? AND client_id=? AND token_hash IS NOT NULL AND revoked_at IS NULL', [$deviceId, $clientId])->fetch(PDO::FETCH_ASSOC);
-        if (!$device) throw new DomainException('The selected PC does not belong to this user.');
         $this->db->beginTransaction();
         try {
             $this->run('UPDATE remote_agent_devices SET name=name WHERE id=?', [$deviceId]);
+            $device = $this->run('SELECT id FROM remote_agent_devices WHERE id=? AND client_id=? AND token_hash IS NOT NULL AND revoked_at IS NULL', [$deviceId, $clientId])->fetchColumn();
+            if (!$device) throw new DomainException('The selected PC is not enrolled for this user.');
             $this->expireStale();
             $busy = $this->run("SELECT id FROM remote_support_sessions WHERE device_id=? AND status IN ('WAITING','ACCEPTED','CONNECTED')", [$deviceId])->fetchColumn();
             if ($busy) throw new DomainException('This PC already has a support session. End it before starting another.');
@@ -159,14 +167,24 @@ class RemoteSession
         $this->run("UPDATE remote_support_sessions SET status=?,ended_at=?,end_reason=? WHERE id=? AND status IN ('WAITING','ACCEPTED','CONNECTED')", [$status,$this->now(),$reason,$s['id']]);
         $this->run('DELETE FROM remote_support_signals WHERE session_id=?', [$s['id']]);
     }
-    public function revoke(int $deviceId, int $clientId): void
+    public function revoke(int $deviceId, int $clientId, bool $removeEnrollment = false): void
     {
-        if (!$this->run('SELECT id FROM remote_agent_devices WHERE id=? AND client_id=?', [$deviceId,$clientId])->fetchColumn()) throw new DomainException('PC does not belong to you.');
         $this->db->beginTransaction();
         try {
-            $this->run('UPDATE remote_agent_devices SET name=name WHERE id=?', [$deviceId]);
-            $this->run('UPDATE remote_access_grants SET revoked_at=? WHERE device_id=?', [$this->now(),$deviceId]);
-            $this->run("UPDATE remote_support_sessions SET status='ENDED',ended_at=?,end_reason='access_revoked' WHERE device_id=? AND status IN ('WAITING','ACCEPTED','CONNECTED')", [$this->now(),$deviceId]);
+            $now = $this->now();
+            if ($removeEnrollment) {
+                $updated = $this->run('UPDATE remote_agent_devices
+                    SET revoked_at=?, token_hash=NULL, enrollment_hash=NULL, enrollment_expires=NULL
+                    WHERE id=? AND client_id=? AND revoked_at IS NULL', [$now,$deviceId,$clientId]);
+                if (!$updated->rowCount()) throw new DomainException('Không tìm thấy đăng ký Agent hoặc thiết bị đã được gỡ.');
+            } else {
+                $this->run('UPDATE remote_agent_devices SET name=name WHERE id=?', [$deviceId]);
+                if (!$this->run('SELECT id FROM remote_agent_devices WHERE id=? AND client_id=?', [$deviceId,$clientId])->fetchColumn()) {
+                    throw new DomainException('PC does not belong to you.');
+                }
+            }
+            $this->run('UPDATE remote_access_grants SET revoked_at=? WHERE device_id=?', [$now,$deviceId]);
+            $this->run("UPDATE remote_support_sessions SET status='ENDED',ended_at=?,end_reason=? WHERE device_id=? AND status IN ('WAITING','ACCEPTED','CONNECTED')", [$now,$removeEnrollment ? 'device_reset' : 'access_revoked',$deviceId]);
             $this->run('DELETE FROM remote_support_signals WHERE session_id IN (SELECT id FROM remote_support_sessions WHERE device_id=?)', [$deviceId]);
             $this->db->commit();
         } catch (\Throwable $e) { $this->db->rollBack(); throw $e; }

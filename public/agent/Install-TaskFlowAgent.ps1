@@ -42,11 +42,16 @@ try {
         if ($runtimeCheck.ExitCode -ne 0) { throw 'WebView2 runtime is not available after installation.' }
     }
     Add-Type -AssemblyName System.Security
+    $needsEnrollment = $true
     if (Test-Path -LiteralPath $credentialPath) {
         $existing = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($credentialPath),$null,[Security.Cryptography.DataProtectionScope]::LocalMachine)) | ConvertFrom-Json
         if ($existing.url -ne $options.url) { throw 'This PC is enrolled with another TaskFlow server.' }
         if ($existing.windows_sid -ne $consoleSid) { throw 'Sign into the originally enrolled employee account before repair.' }
-    } else {
+        $status = Invoke-RestMethod -Uri ($options.url + '/remote-support/agent/status') -Headers @{ Authorization = 'Bearer ' + $existing.token } -TimeoutSec 15
+        if (-not $status.success -or $status.registered -isnot [bool]) { throw 'Could not verify the existing agent registration.' }
+        $needsEnrollment = -not $status.registered
+    }
+    if ($needsEnrollment) {
         $result = Invoke-RestMethod -Method Post -Uri ($options.url + '/remote-support/agent/enroll') -ContentType 'application/json' -Body (@{ enrollment=$options.enrollment; name=$env:COMPUTERNAME } | ConvertTo-Json)
         if (-not $result.success) { throw 'Enrollment failed.' }
         New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
@@ -60,9 +65,16 @@ try {
             $acl.AddAccessRule($rule)
         }
         Set-Acl -LiteralPath $stateDir -AclObject $acl
-        $credential = @{ token=$result.token; device_id=$result.device_id; url=$options.url; windows_sid=$consoleSid } | ConvertTo-Json -Compress
+        $credential = @{ token=$result.token; device_id=$result.device_id; url=$options.url; windows_sid=$consoleSid; scoped_consent=$true } | ConvertTo-Json -Compress
         $encrypted = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($credential),$null,[Security.Cryptography.DataProtectionScope]::LocalMachine)
-        [IO.File]::WriteAllBytes($credentialPath,$encrypted)
+        $newCredential = Join-Path $stateDir ('credentials-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            [IO.File]::WriteAllBytes($newCredential,$encrypted)
+            if (Test-Path -LiteralPath $credentialPath) { [IO.File]::Replace($newCredential,$credentialPath,[NullString]::Value) }
+            else { [IO.File]::Move($newCredential,$credentialPath) }
+        } finally {
+            if (Test-Path -LiteralPath $newCredential) { Remove-Item -LiteralPath $newCredential }
+        }
     }
     $service = Get-Service -Name 'TaskFlowRemoteAgent' -ErrorAction SilentlyContinue
     if ($service) { Stop-Service -Name 'TaskFlowRemoteAgent' -Force }

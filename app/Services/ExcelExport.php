@@ -17,7 +17,7 @@ final class ExcelExport
      * @param array<string, array{0: int, 1?: string}> $columns Width and optional date, datetime or money format.
      * @param iterable<array> $rows Values in the same order as the columns.
      */
-    public static function download(string $filename, string $sheetName, string $title, array $columns, iterable $rows, int $recordCount): void
+    public static function download(string $filename, string $sheetName, string $title, array $columns, iterable $rows, int $recordCount, ?string $instructions = null): void
     {
         $workbookPath = tempnam(sys_get_temp_dir(), 'taskflow-xlsx-');
         if ($workbookPath === false) {
@@ -40,7 +40,7 @@ final class ExcelExport
                 'xl/workbook.xml' => '<workbook xmlns="' . self::SHEET_NS . '" xmlns:r="' . self::DOCUMENT_REL_NS . '">'
                     . '<sheets><sheet name="' . self::escape($sheetName) . '" sheetId="1" r:id="rId1"/></sheets></workbook>',
                 'xl/styles.xml' => self::styles(),
-                'xl/worksheets/sheet1.xml' => self::sheet($title, $columns, $rows, $recordCount),
+                'xl/worksheets/sheet1.xml' => self::sheet($title, $columns, $rows, $recordCount, $instructions),
             ];
 
             $zip = new ZipArchive();
@@ -81,7 +81,7 @@ final class ExcelExport
         return $xml . '</Relationships>';
     }
 
-    private static function sheet(string $title, array $columns, iterable $rows, int $recordCount): string
+    private static function sheet(string $title, array $columns, iterable $rows, int $recordCount, ?string $instructions): string
     {
         $letters = range('A', 'Z');
         $lastColumn = $letters[count($columns) - 1];
@@ -90,12 +90,13 @@ final class ExcelExport
             . '<selection pane="bottomLeft" activeCell="A4" sqref="A4"/></sheetView></sheetViews><cols>';
 
         $index = 1;
-        foreach ($columns as [$width]) {
-            $xml .= '<col min="' . $index . '" max="' . $index . '" width="' . $width . '" customWidth="1"/>';
+        foreach ($columns as $column) {
+            $style = ($column[1] ?? '') === 'input-text' ? ' style="12"' : '';
+            $xml .= '<col min="' . $index . '" max="' . $index . '" width="' . $column[0] . '" customWidth="1"' . $style . '/>';
             $index++;
         }
 
-        $summary = 'TaskFlow  •  ' . number_format($recordCount, 0, ',', '.') . ' bản ghi  •  Xuất lúc ' . date('d/m/Y H:i');
+        $summary = $instructions ?? ('TaskFlow  •  ' . number_format($recordCount, 0, ',', '.') . ' bản ghi  •  Xuất lúc ' . date('d/m/Y H:i'));
         $xml .= '</cols><sheetData><row r="1" ht="32" customHeight="1">' . self::textCell('A1', 1, $title) . '</row>'
             . '<row r="2" ht="23" customHeight="1">' . self::textCell('A2', 2, $summary) . '</row>'
             . '<row r="3" ht="28" customHeight="1">';
@@ -116,7 +117,8 @@ final class ExcelExport
             $xml .= '</row>';
         }
 
-        return $xml . '</sheetData><autoFilter ref="A3:' . $lastColumn . $rowNumber . '"/>'
+        $filter = $instructions === null ? '<autoFilter ref="A3:' . $lastColumn . $rowNumber . '"/>' : '';
+        return $xml . '</sheetData>' . $filter
             . '<mergeCells count="2"><mergeCell ref="A1:' . $lastColumn . '1"/><mergeCell ref="A2:' . $lastColumn . '2"/></mergeCells></worksheet>';
     }
 
@@ -177,7 +179,7 @@ final class ExcelExport
                 </fills>
                 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
                 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-                <cellXfs count="12">
+                <cellXfs count="13">
                     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
                     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
                     <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
@@ -190,6 +192,7 @@ final class ExcelExport
                     <xf numFmtId="165" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>
                     <xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
                     <xf numFmtId="166" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>
+                    <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
                 </cellXfs>
                 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
             </styleSheet>

@@ -138,6 +138,17 @@ class RemoteSupportController extends Controller
                 ['config'=>['relayUrl'=>$config['relay_url'],'iceServers'=>$config['ice_servers']]];
         });
     }
+    public function agentStatus(Request $request, Response $response): void
+    {
+        $this->api($response, function () {
+            try {
+                $this->agent();
+                return ['registered' => true];
+            } catch (DomainException $e) {
+                return ['registered' => false];
+            }
+        });
+    }
     public function agentAction(Request $request, Response $response): void
     {
         $this->api($response,function() use($request) {

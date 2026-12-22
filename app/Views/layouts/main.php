@@ -223,6 +223,9 @@ if (isset($project) && !empty($project['id'])) {
                             <li><h6 class="dropdown-header text-uppercase small text-muted">Quản Trị Hệ Thống</h6></li>
                             <li><a class="dropdown-item small py-2" href="<?= $baseUrl ?>/admin/permissions"><i class="bi bi-shield-lock-fill me-2 text-primary"></i> Ma trận phân quyền (RBAC)</a></li>
                             <li><a class="dropdown-item small py-2" href="<?= $baseUrl ?>/admin/users"><i class="bi bi-person-badge me-2 text-primary"></i> Người dùng & Vai trò</a></li>
+                            <?php if (Auth::isAdmin()): ?>
+                                <li><a class="dropdown-item small py-2" href="<?= $baseUrl ?>/admin/agents"><i class="bi bi-pc-display me-2 text-primary"></i> Agent người dùng</a></li>
+                            <?php endif; ?>
                             <li><a class="dropdown-item small py-2" href="<?= $baseUrl ?>/admin/groups"><i class="bi bi-people me-2 text-info"></i> Nhóm kỹ thuật (IT Groups)</a></li>
                             <li><a class="dropdown-item small py-2" href="<?= $baseUrl ?>/admin/categories"><i class="bi bi-tags me-2 text-success"></i> Danh mục yêu cầu</a></li>
                             <li><a class="dropdown-item small py-2" href="<?= $baseUrl ?>/admin/sla"><i class="bi bi-clock me-2 text-warning"></i> Cấu hình quy tắc SLA</a></li>
@@ -441,6 +444,9 @@ if (isset($project) && !empty($project['id'])) {
                     <?php if (Auth::can('menu.admin')): ?>
                         <div class="nav-section-title mt-2">HỆ THỐNG</div>
                         <a href="<?= $baseUrl ?>/admin/users" class="nav-link <?= str_contains($currentPath,'/admin/users') ? 'active' : '' ?>"><i class="bi bi-people"></i> Người dùng & vai trò</a>
+                        <?php if (Auth::isAdmin()): ?>
+                            <a href="<?= $baseUrl ?>/admin/agents" class="nav-link <?= str_contains($currentPath,'/admin/agents') ? 'active' : '' ?>"><i class="bi bi-pc-display"></i> Agent người dùng</a>
+                        <?php endif; ?>
                         <a href="<?= $baseUrl ?>/admin/groups" class="nav-link <?= str_contains($currentPath,'/admin/groups') ? 'active' : '' ?>"><i class="bi bi-diagram-3"></i> Nhóm kỹ thuật</a>
                         <a href="<?= $baseUrl ?>/admin/categories" class="nav-link <?= str_contains($currentPath,'/admin/categories') ? 'active' : '' ?>"><i class="bi bi-tags"></i> Danh mục yêu cầu</a>
                         <a href="<?= $baseUrl ?>/admin/sla" class="nav-link <?= str_contains($currentPath,'/admin/sla') ? 'active' : '' ?>"><i class="bi bi-clock-history"></i> Cấu hình SLA</a>

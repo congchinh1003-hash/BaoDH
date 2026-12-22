@@ -11,6 +11,7 @@ use App\Core\Session;
 use App\Models\Category;
 use App\Models\ITGroup;
 use App\Models\Priority;
+use App\Models\RemoteSession;
 use App\Models\SlaConfig;
 use App\Models\User;
 use PDO;
@@ -68,6 +69,35 @@ class AdminController extends Controller
             'roles'     => $roles,
             'groups'    => $groups
         ]);
+    }
+
+    public function agents(Request $request, Response $response): string
+    {
+        return $this->render('admin/agents', [
+            'pageTitle' => 'Quản lý Agent người dùng',
+            'devices' => (new RemoteSession())->manageableDevices(),
+        ]);
+    }
+
+    public function resetAgent(Request $request, Response $response, string $id): void
+    {
+        $deviceId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $clientId = filter_var($request->input('client_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$deviceId || !$clientId) {
+            $this->setFlash('danger', 'Thiết bị hoặc người dùng không hợp lệ.');
+            $response->redirect('/admin/agents');
+        }
+        try {
+            (new RemoteSession())->revoke($deviceId, $clientId, true);
+            $this->logAudit('RESET', 'REMOTE_AGENT', $deviceId, null, null, 'Gỡ đăng ký Agent của người dùng #' . $clientId);
+            $this->setFlash('success', 'Đã gỡ đăng ký Agent. Người dùng có thể tải bộ cài mới từ trang Hỗ trợ từ xa.');
+        } catch (\DomainException $e) {
+            $this->setFlash('danger', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Agent reset failed: ' . $e->getCode());
+            $this->setFlash('danger', 'Không thể gỡ đăng ký Agent. Vui lòng thử lại.');
+        }
+        $response->redirect('/admin/agents');
     }
 
     public function createUser(Request $request, Response $response): void

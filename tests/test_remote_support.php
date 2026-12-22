@@ -11,7 +11,7 @@ putenv('REMOTE_PUBLIC_URL=https://taskflow.example.test');
 putenv('REMOTE_RELAY_URL=wss://relay.example.test');
 putenv('REMOTE_RELAY_SECRET='.str_repeat('test-key-',8));
 $pdo=new PDO('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
-$pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY,full_name TEXT); INSERT INTO users VALUES (1,"User"),(2,"IT one"),(3,"IT two");
+$pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY,full_name TEXT,email TEXT); INSERT INTO users (id,full_name) VALUES (1,"User"),(2,"IT one"),(3,"IT two");
 CREATE TABLE remote_agent_devices (id INTEGER PRIMARY KEY AUTOINCREMENT,client_id INTEGER,name TEXT,enrollment_hash TEXT UNIQUE,enrollment_expires TEXT,token_hash TEXT UNIQUE,last_seen TEXT,revoked_at TEXT,created_at TEXT);
 CREATE TABLE remote_support_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,session_code TEXT UNIQUE,ticket_id INTEGER,staff_id INTEGER,client_id INTEGER,device_id INTEGER,operator_device TEXT,status TEXT,notes TEXT,created_at TEXT,expires_at TEXT,approved_at TEXT,started_at TEXT,ended_at TEXT,agent_seen_at TEXT,viewer_seen_at TEXT,transport TEXT,end_reason TEXT);
 CREATE TABLE remote_access_grants (device_id INTEGER,staff_id INTEGER,operator_device TEXT,granted_at TEXT,revoked_at TEXT,PRIMARY KEY(device_id,staff_id,operator_device));
@@ -76,6 +76,25 @@ $controller->viewerPoll(new BodyRequest([]),$response,$s['session_code']);check(
 $_SERVER['HTTP_AUTHORIZATION']='Bearer '.str_repeat('a',64);$controller->agentPoll(new BodyRequest([]),$response);check($response->status===403,'Forged agent bearer rejected at controller');
 $secondEnrollment=$model->issueEnrollment(3);$second=$model->enroll($secondEnrollment['token'],'Other PC');$_SERVER['HTTP_AUTHORIZATION']='Bearer '.$second['token'];
 $controller->agentAction(new BodyRequest(['action'=>'end','session_code'=>$s['session_code']]),$response);check($response->status===403,'Authenticated wrong PC cannot end a session');
+$resetSession=$model->createSession(2,1,null,'admin reset',$operator,$device['device_id']);
+$model->decide($resetSession,'accept');
+$model->signal($model->findByCode($resetSession['session_code']),'STAFF','OFFER',['sdp'=>'fixture']);
+$pending=$model->issueEnrollment(1);
+check(in_array($pending['id'],array_column($model->manageableDevices(),'id'),true),'Admin list includes pending installs');
+denied(fn()=>$model->revoke($device['device_id'],3,true),'Reset requires the correct device owner');
+$model->revoke($device['device_id'],1,true);
+$model->revoke($pending['id'],1,true);
+denied(fn()=>$model->authenticate($device['token']),'Reset invalidates the old Agent credential');
+denied(fn()=>$model->enroll($pending['token'],'Cancelled install'),'Reset invalidates unused installer');
+denied(fn()=>$model->createSession(2,1,null,'obsolete',$operator,$device['device_id']),'Reset devices cannot receive new sessions');
+check($model->findByCode($resetSession['session_code'])['end_reason']==='device_reset'&&!$model->hasGrant($resetSession),'Reset ends the session and revokes remembered consent');
+check((int)$pdo->query('SELECT COUNT(*) FROM remote_support_signals')->fetchColumn()===0,'Reset clears session signals');
+check($model->devices(1)!==[]&&!in_array($device['device_id'],array_column($model->devices(1),'id'),true),'Reset devices are hidden from the user device list');
+$_SERVER['HTTP_AUTHORIZATION']='Bearer '.$device['token'];$controller->agentStatus(new BodyRequest([]),$response);
+check($response->status===200&&$response->data['registered']===false,'Installer can detect an invalidated credential');
+$replacement=$model->issueEnrollment(1);$replacementDevice=$model->enroll($replacement['token'],'PC one');
+$_SERVER['HTTP_AUTHORIZATION']='Bearer '.$replacementDevice['token'];$controller->agentStatus(new BodyRequest([]),$response);
+check($response->status===200&&$response->data['registered']===true,'The replacement Agent is ready to use');
 Session::set('user_id',1);Session::set('user_roles',['USER']);$controller->viewerPoll(new BodyRequest([]),$response,$s['session_code']);check($response->status===403,'Enduser cannot obtain viewer control ticket');
 putenv('REMOTE_RELAY_SECRET=short');try{RemoteSecurity::config();throw new LogicException('Weak secret was accepted');}catch(RuntimeException $e){check(true,'Fail closed for missing TLS configuration');}
 

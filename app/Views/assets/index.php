@@ -6,6 +6,7 @@ if (!class_exists(\App\Core\Response::class)) {
 
 use App\Core\Auth;
 use App\Core\Response;
+use App\Core\Session;
 use App\Models\Asset;
 
 /**
@@ -44,6 +45,9 @@ if (php_sapi_name() !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') ===
         </div>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#assetImportModal">
+            <i class="bi bi-upload me-1" aria-hidden="true"></i>Nhập Excel
+        </button>
         <?php if (Auth::can('export.assets')): ?>
             <a href="<?= htmlspecialchars($baseUrl . '/assets/export?' . http_build_query($filters)) ?>"
                class="btn tf-excel-export d-inline-flex align-items-center gap-2 px-3" title="Tải danh sách tài sản theo bộ lọc đang áp dụng">
@@ -55,6 +59,42 @@ if (php_sapi_name() !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') ===
            style="background:linear-gradient(135deg,#0052CC 0%,#0068E1 100%);color:#fff;border:none;border-radius:6px;padding:.5rem 1.2rem;">
             <i class="bi bi-plus-lg"></i>Thêm Mới Thiết Bị
         </a>
+    </div>
+</div>
+
+<div class="modal fade" id="assetImportModal" tabindex="-1" aria-labelledby="assetImportTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="<?= $baseUrl ?>/assets/import" enctype="multipart/form-data">
+            <div class="modal-header">
+                <h4 class="modal-title fs-5" id="assetImportTitle">Nhập tài sản từ Excel</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body">
+                <a class="btn btn-outline-primary mb-3" href="<?= $baseUrl ?>/assets/import/template">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Tải file mẫu .xlsx
+                </a>
+                <p>Điền từ dòng 4 và giữ nguyên tiêu đề. Mã tài sản, tên thiết bị và mã loại là bắt buộc. Mỗi mã tài sản chỉ dùng một lần.</p>
+                <details class="mb-3">
+                    <summary>Mã loại thiết bị và trạng thái</summary>
+                    <div class="small mt-2">
+                        <?php if (!$categories): ?><p>Chưa có loại thiết bị đang hoạt động.</p><?php endif; ?>
+                        <?php foreach ($categories as $category): ?>
+                            <div><code><?= htmlspecialchars($category['code']) ?></code> &middot; <?= htmlspecialchars($category['name']) ?></div>
+                        <?php endforeach; ?>
+                        <p class="mt-2 mb-1">Mã trạng thái: <?= implode(', ', array_keys(Asset::STATUS_LABELS)) ?>.</p>
+                        <p class="mb-0">Để trống trạng thái để dùng <code>IN_STOCK</code>, hoặc <code>IN_USE</code> khi có email người sử dụng. Nhập ngày theo dd/mm/yyyy hoặc yyyy-mm-dd.</p>
+                    </div>
+                </details>
+                <input type="hidden" name="_csrf_token" value="<?= Session::csrfToken() ?>">
+                <label class="form-label" for="assetSpreadsheet">File Excel đã điền</label>
+                <input type="file" id="assetSpreadsheet" name="spreadsheet" class="form-control" accept=".xlsx" aria-describedby="assetSpreadsheetHelp" required>
+                <div id="assetSpreadsheetHelp" class="form-text">Tối đa 2 MB và 1.000 tài sản mỗi lần. Hệ thống lưu cả tệp khi mọi dòng hợp lệ.</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                <button type="submit" class="btn btn-primary">Nhập tài sản</button>
+            </div>
+        </form>
     </div>
 </div>
 
