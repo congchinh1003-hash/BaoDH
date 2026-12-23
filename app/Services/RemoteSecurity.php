@@ -7,10 +7,9 @@ final class RemoteSecurity
 {
     public static function installationConfig(): array
     {
-        // This trusted default is the public deployment supplied by the owner.
-        // Never construct installer URLs from an untrusted HTTP Host header.
+        // Use configured deployment URLs for installers, independent of the request Host header.
         $renderUrl = rtrim(getenv('RENDER_EXTERNAL_URL') ?: '', '/');
-        $url = rtrim(getenv('REMOTE_PUBLIC_URL') ?: ($renderUrl ? $renderUrl . '/public' : 'https://baodh-kfy4.onrender.com/public'), '/');
+        $url = rtrim(getenv('REMOTE_PUBLIC_URL') ?: ($renderUrl ? $renderUrl . '/public' : 'https://baodh-dlyh.onrender.com/public'), '/');
         if (!filter_var($url, FILTER_VALIDATE_URL) || parse_url($url, PHP_URL_SCHEME) !== 'https') {
             throw new RuntimeException('Địa chỉ máy chủ tải agent phải sử dụng HTTPS.');
         }

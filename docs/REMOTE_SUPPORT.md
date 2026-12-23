@@ -13,11 +13,11 @@ The old ticket flow opened the IT browser's `127.0.0.1:6080`, required a separat
 
 ### Current Render public deployment
 
-Use `https://baodh-kfy4.onrender.com/public/remote-support`. Only the end-user PC installs an agent; IT/admin uses a browser. The end user downloads the personalized installer while signed into their own TaskFlow account. The IT hub does not ask IT to install an agent.
+Use `https://baodh-dlyh.onrender.com/public/remote-support`. Only the end-user PC installs an agent; IT/admin uses a browser. The end user downloads the personalized installer while signed into their own TaskFlow account. The IT hub does not ask IT to install an agent.
 
-The root Docker image now includes the Node relay and starts it alongside Apache. Node receives `wss://baodh-kfy4.onrender.com/public/remote-support/relay` directly and streams ordinary PHP/static requests into Apache on a private loopback listener. This avoids stalled Apache WebSocket tunnels behind Render's HTTPS ingress. A strong signing secret is generated at server startup when one is not configured and shared by PHP/Node through the process environment. Server restarts rotate short-lived relay tickets while retaining agent credentials and remembered consent in the database, so PCs do not need reinstallation. Existing Render database variables are still required; no separate relay service or manually entered remote variables are required for this deployment.
+The root Docker image now includes the Node relay and starts it alongside Apache. Node receives `wss://baodh-dlyh.onrender.com/public/remote-support/relay` directly and streams ordinary PHP/static requests into Apache on a private loopback listener. This avoids stalled Apache WebSocket tunnels behind Render's HTTPS ingress. A strong signing secret is generated at server startup when one is not configured and shared by PHP/Node through the process environment. Server restarts rotate short-lived relay tickets while retaining agent credentials and remembered consent in the database, so PCs do not need reinstallation. Existing Render database variables are still required; no separate relay service or manually entered remote variables are required for this deployment.
 
-After Render redeploys the current branch, verify `https://baodh-kfy4.onrender.com/public/remote-support/relay/health` returns `ok`. Then sign in as an end user and download the installer. Download/enrollment remain available during relay setup; creating an IT session requires the authenticated relay configuration to be ready. `REMOTE_PUBLIC_URL` can override the canonical public URL. Otherwise `RENDER_EXTERNAL_URL` plus `/public` is used, falling back to the owner-supplied deployment above. Installer URLs never come from request Host headers.
+After Render redeploys the current branch, verify `https://baodh-dlyh.onrender.com/public/remote-support/relay/health` returns `ok`. Remove stale `REMOTE_PUBLIC_URL` and `REMOTE_RELAY_URL` overrides in Render for the bundled deployment. TaskFlow uses `RENDER_EXTERNAL_URL` plus `/public` and derives the relay URL from it. The address above is the fallback when `RENDER_EXTERNAL_URL` is absent. Then sign in as an end user and download a fresh installer. Installer URLs come from the deployment configuration.
 
 The Linux startup script supervises both services and terminates the container if either fails so Render can restart them together. Node binds Render's public `PORT`, then drops to `www-data`; Apache listens only on `127.0.0.1:8081`. The Node gateway preserves application request paths, login cookies, authorization headers, body streams, and download responses.
 
@@ -85,7 +85,17 @@ Only server ports 80/443 are published. End-user PCs open **no inbound ports**. 
 6. The tray icon changes to a warning/error indicator and shows the operator's connection notification before screen transmission. During sharing it reads **REMOTE SESSION ACTIVE**. IT can use **Toàn màn hình** and click the remote image to focus keyboard input.
 7. **Disconnect** ends the current session while preserving permission. **Revoke access** stops screen/control immediately, clears local permissions, and revokes all remembered IT grants for this PC on the server. It works while idle too. Offline revocations are saved and synchronized before any future session is processed. The hub also offers **Revoke access** for the user's own PCs.
 
-Downloaded installers can repair/update an existing installation while the original employee is signed into the console. They preserve encrypted credentials, consent, and logs, and do not redeem another enrollment token. Never share a personalized installer; delete it after installation.
+Run a fresh personalized installer while the original employee is signed into the Windows console. Repairing a valid registration on the same TaskFlow server preserves credentials and consent. When the configured URL changes, the installer registers the PC with the new server using the new installer’s one-time token. The first IT connection asks for consent again. If the old device record appears in **Quản lý Agent**, a TaskFlow administrator can select **Gỡ đăng ký** for the old record. Delete the personalized installer after use.
+
+## Uninstall an agent on Windows
+
+Download **Tải công cụ gỡ agent khỏi Windows** from **Hỗ trợ từ xa** and run it in an Administrator PowerShell window. Use the actual download path:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\employee\Downloads\Uninstall-TaskFlowAgent.ps1"
+```
+
+The script stops and removes the `TaskFlowRemoteAgent` service and deletes the installed binaries and machine credentials. It preserves the per-user audit log in `%LOCALAPPDATA%\TaskFlowAgent\sessions.jsonl`. To retire the device on the server, select **Gỡ đăng ký** for that device under **Quản lý Agent**. The old session-only `.bat` agent can be stopped by closing its agent console and deleting the downloaded `.bat`.
 
 ## Audit and security behavior
 

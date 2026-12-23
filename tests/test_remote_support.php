@@ -100,17 +100,17 @@ putenv('REMOTE_RELAY_SECRET=short');try{RemoteSecurity::config();throw new Logic
 
 // The public install route must work before a relay is configured or deployed.
 putenv('REMOTE_PUBLIC_URL');putenv('REMOTE_RELAY_URL');putenv('REMOTE_RELAY_SECRET');putenv('RENDER_EXTERNAL_URL');
-check(RemoteSecurity::installationConfig()['public_url']==='https://baodh-kfy4.onrender.com/public','Installer defaults to the owner supplied public URL');
+check(RemoteSecurity::installationConfig()['public_url']==='https://baodh-dlyh.onrender.com/public','Installer defaults to the active TaskFlow deployment');
 $_SERVER['SCRIPT_NAME']='/public/index.php';
 ob_start();$controller->downloadAgent(new BodyRequest([]),$response);$installer=ob_get_clean();
 check(str_starts_with($installer,'$TaskFlowInstallOptions = '),'Authenticated enduser can download without relay settings');
 preg_match("/TaskFlowInstallOptions = '([^']+)'/",$installer,$match);
 $options=json_decode(base64_decode($match[1]),true);
-check($options['url']==='https://baodh-kfy4.onrender.com/public','Personalized installer preserves /public in all API addresses');
+check($options['url']==='https://baodh-dlyh.onrender.com/public','Personalized installer preserves /public in all API addresses');
 check($options['package_sha256']===hash_file('sha256',__DIR__.'/../public/agent/TaskFlow-Agent.zip'),'Download pins the distributed Windows package');
 $installed=$model->enroll($options['enrollment'],'Downloaded agent');check($model->authenticate($installed['token'])['client_id']===1,'Downloaded installer belongs to the requesting enduser');
 putenv('REMOTE_RELAY_SECRET='.str_repeat('test-key-',8));
-check(RemoteSecurity::config()['relay_url']==='wss://baodh-kfy4.onrender.com/public/remote-support/relay','Bundled relay uses the same public application URL');
+check(RemoteSecurity::config()['relay_url']==='wss://baodh-dlyh.onrender.com/public/remote-support/relay','Bundled relay uses the same public application URL');
 unset($_SERVER['HTTP_AUTHORIZATION']);$_SERVER['REDIRECT_HTTP_AUTHORIZATION']='Bearer '.$installed['token'];
 $controller->agentPoll(new BodyRequest([]),$response);check($response->status===200,'Agent bearer survives Apache internal redirects');
 unset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);

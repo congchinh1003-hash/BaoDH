@@ -13,6 +13,7 @@ $baseUrl=Response::baseUrl();
         <button type="submit" class="btn btn-outline-primary" <?= $installationError ? 'disabled' : '' ?>>Tải bộ cài agent cho máy của tôi</button>
         <span class="text-muted small">Cài trên máy cần được IT hỗ trợ. Chạy PowerShell với quyền Administrator; IT có thể nhập mật khẩu quản trị. Bộ cài có hiệu lực 15 phút.</span>
     </form>
+    <p class="mb-4"><a href="<?= $baseUrl ?>/agent/Uninstall-TaskFlowAgent.ps1" download>Tải công cụ gỡ agent khỏi Windows</a></p>
     <?php else: ?>
     <div class="alert alert-info">Máy IT/admin không cần cài agent. Người dùng đăng nhập tài khoản của mình tại <strong>Hỗ trợ từ xa</strong>, tải và cài agent trên máy cần hỗ trợ; sau đó IT chọn máy ở danh sách bên dưới.</div>
     <?php endif; ?>

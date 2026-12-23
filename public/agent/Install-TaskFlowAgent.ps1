@@ -26,7 +26,7 @@ $temporaryDir = Join-Path ([IO.Path]::GetTempPath()) ('TaskFlowAgent-' + [Guid]:
 New-Item -ItemType Directory -Path $temporaryDir -Force | Out-Null
 try {
     $zip = Join-Path $temporaryDir 'agent.zip'
-    Invoke-WebRequest -UseBasicParsing -Uri ($options.url + '/remote-support/agent/package') -OutFile $zip
+    Invoke-WebRequest -UseBasicParsing -Uri ($options.url + '/remote-support/agent/package') -MaximumRedirection 0 -TimeoutSec 90 -OutFile $zip
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $options.package_sha256) { throw 'Agent package checksum mismatch.' }
     $packageDir = Join-Path $temporaryDir 'package'
     Expand-Archive -LiteralPath $zip -DestinationPath $packageDir
@@ -45,15 +45,25 @@ try {
     $needsEnrollment = $true
     if (Test-Path -LiteralPath $credentialPath) {
         $existing = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($credentialPath),$null,[Security.Cryptography.DataProtectionScope]::LocalMachine)) | ConvertFrom-Json
-        if ($existing.url -ne $options.url) { throw 'This PC is enrolled with another TaskFlow server.' }
         if ($existing.windows_sid -ne $consoleSid) { throw 'Sign into the originally enrolled employee account before repair.' }
-        $status = Invoke-RestMethod -Uri ($options.url + '/remote-support/agent/status') -Headers @{ Authorization = 'Bearer ' + $existing.token } -TimeoutSec 15
-        if (-not $status.success -or $status.registered -isnot [bool]) { throw 'Could not verify the existing agent registration.' }
-        $needsEnrollment = -not $status.registered
+        if ([string]::Equals($existing.url, $options.url, [StringComparison]::Ordinal)) {
+            $status = Invoke-RestMethod -Uri ($options.url + '/remote-support/agent/status') -Headers @{ Authorization = 'Bearer ' + $existing.token } -MaximumRedirection 0 -TimeoutSec 15
+            if (-not $status.success -or $status.registered -isnot [bool]) { throw 'Could not verify the existing agent registration.' }
+            $needsEnrollment = -not $status.registered
+        } else {
+            Write-Host ('Registering this PC with ' + $options.url + '. The first connection will ask for consent again.')
+        }
     }
     if ($needsEnrollment) {
-        $result = Invoke-RestMethod -Method Post -Uri ($options.url + '/remote-support/agent/enroll') -ContentType 'application/json' -Body (@{ enrollment=$options.enrollment; name=$env:COMPUTERNAME } | ConvertTo-Json)
-        if (-not $result.success) { throw 'Enrollment failed.' }
+        $result = Invoke-RestMethod -Method Post -Uri ($options.url + '/remote-support/agent/enroll') -MaximumRedirection 0 -TimeoutSec 30 -ContentType 'application/json' -Body (@{ enrollment=$options.enrollment; name=$env:COMPUTERNAME } | ConvertTo-Json)
+        if (-not $result.success -or $result.url -cne $options.url -or -not $result.token -or -not $result.device_id) { throw 'Enrollment failed. Download a fresh installer from TaskFlow.' }
+    }
+    $service = Get-Service -Name 'TaskFlowRemoteAgent' -ErrorAction SilentlyContinue
+    if ($service) { Stop-Service -Name 'TaskFlowRemoteAgent' -Force }
+    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+    Copy-Item -Path (Join-Path $packageDir '*') -Destination $installDir -Recurse -Force
+    [IO.File]::WriteAllText($ownerPath,$consoleSid)
+    if ($needsEnrollment) {
         New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
         # Machine DPAPI plus a restricted directory ACL permits only this employee,
         # administrators, and SYSTEM to read the credential after UAC elevation.
@@ -65,7 +75,7 @@ try {
             $acl.AddAccessRule($rule)
         }
         Set-Acl -LiteralPath $stateDir -AclObject $acl
-        $credential = @{ token=$result.token; device_id=$result.device_id; url=$options.url; windows_sid=$consoleSid; scoped_consent=$true } | ConvertTo-Json -Compress
+        $credential = @{ token=$result.token; device_id=$result.device_id; url=$options.url; windows_sid=$consoleSid; consent_id=[Guid]::NewGuid().ToString('N') } | ConvertTo-Json -Compress
         $encrypted = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($credential),$null,[Security.Cryptography.DataProtectionScope]::LocalMachine)
         $newCredential = Join-Path $stateDir ('credentials-' + [Guid]::NewGuid().ToString('N') + '.tmp')
         try {
@@ -76,11 +86,6 @@ try {
             if (Test-Path -LiteralPath $newCredential) { Remove-Item -LiteralPath $newCredential }
         }
     }
-    $service = Get-Service -Name 'TaskFlowRemoteAgent' -ErrorAction SilentlyContinue
-    if ($service) { Stop-Service -Name 'TaskFlowRemoteAgent' -Force }
-    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-    Copy-Item -Path (Join-Path $packageDir '*') -Destination $installDir -Recurse -Force
-    [IO.File]::WriteAllText((Join-Path $installDir 'owner.sid'),$consoleSid)
     $agentExecutable = Join-Path $installDir 'TaskFlowAgent.exe'
     if ($service) { Set-Service -Name 'TaskFlowRemoteAgent' -StartupType Automatic }
     else { New-Service -Name 'TaskFlowRemoteAgent' -BinaryPathName ('"' + $agentExecutable + '" --service') -DisplayName 'TaskFlow Remote Support Agent' -StartupType Automatic | Out-Null }

@@ -95,8 +95,10 @@ namespace TaskFlowAgent
             if (new Uri(url).Scheme != "https") throw new InvalidOperationException("HTTPS required");
             http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", (string)credentials["token"]);
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            // Earlier credentials keep their existing consent. New enrollments get fresh local state.
-            consentFile = credentials.TryGetValue("scoped_consent", out var scopedConsent) && Convert.ToBoolean(scopedConsent)
+            // Enrollment IDs stay unique even when different servers assign the same device ID.
+            if (credentials.TryGetValue("consent_id", out var consentId) && Guid.TryParseExact(consentId as string, "N", out var enrollmentId))
+                consentFile = "consent-" + enrollmentId.ToString("N") + ".dat";
+            else consentFile = credentials.TryGetValue("scoped_consent", out var scopedConsent) && Convert.ToBoolean(scopedConsent)
                 ? "consent-" + Convert.ToInt32(credentials["device_id"]).ToString(CultureInfo.InvariantCulture) + ".dat"
                 : "consent.dat";
             var state = LocalStore.Read(consentFile);
